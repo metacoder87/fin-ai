@@ -1,0 +1,79 @@
+<!-- app/templates/index.html -->
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Real-Time Stock Watchlist</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.5.0/socket.io.min.js"></script>
+    <style>
+        #loading { display: block; }
+        #content { display: none; }
+        .error { color: red; font-weight: bold; }
+        ul { list-style-type: none; padding: 0; }
+        li { margin: 5px 0; }
+    </style>
+</head>
+<body>
+    <div id="loading">Loading...</div>
+    <div id="content">
+        <h1>Real-Time Stock Watchlist</h1>
+        <ul>
+            {% for stock in stocks %}
+                <li id="{{ stock }}">{{ stock }}: Waiting for data...</li>
+            {% endfor %}
+            <li id="TEST">TEST: Waiting for connection...</li>
+        </ul>
+    </div>
+    <div id="error" class="error"></div>
+    <script>
+        console.log('Starting SocketIO connection...');
+        console.log('DOM elements:', Array.from(document.getElementsByTagName('li')).map(el => el.id));
+        const socket = io('/ws/watchlist', { transports: ['websocket'], upgrade: false });
+        socket.on('connect', () => {
+            console.log('Connected to SocketIO at', new Date().toISOString());
+            document.getElementById('TEST').innerText = `TEST: SocketIO connected at ${new Date().toISOString()}`;
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('content').style.display = 'block';
+        });
+        socket.on('connect_error', (error) => {
+            console.error('SocketIO connection error at', new Date().toISOString(), error);
+            document.getElementById('error').innerText = `SocketIO connection failed: ${error.message}`;
+            document.getElementById('loading').style.display = 'none';
+        });
+        socket.on('quote', (msg) => {
+            const receivedTime = new Date().toISOString();
+            console.log('Received quote at', receivedTime, msg);
+            const data = msg.data;
+            const element = document.getElementById(data.symbol);
+            if (element) {
+                if (msg.type === 'test') {
+                    element.innerText = `${data.symbol}: ${data.message}`;
+                } else {
+                    element.innerText = `${data.symbol}: Bid $${data.bid_price.toFixed(2)}, Ask $${data.ask_price.toFixed(2)} (Updated: ${data.timestamp}, Received: ${receivedTime})`;
+                }
+            } else {
+                console.warn(`No element found for symbol: ${data.symbol}`);
+                document.getElementById('error').innerText = `No element for symbol: ${data.symbol}`;
+            }
+        });
+        socket.on('disconnect', () => {
+            console.log('Disconnected from SocketIO at', new Date().toISOString());
+            document.getElementById('TEST').innerText = 'TEST: SocketIO disconnected';
+            document.getElementById('error').innerText = 'SocketIO disconnected';
+        });
+        socket.on('error', (error) => {
+            console.error('SocketIO error at', new Date().toISOString(), error);
+            document.getElementById('error').innerText = `SocketIO error: ${error}`;
+        });
+        socket.onAny((event, ...args) => {
+            console.log(`Received event at ${new Date().toISOString()}: ${event}`, args);
+        });
+        setTimeout(() => {
+            if (document.getElementById('loading').style.display !== 'none') {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('content').style.display = 'block';
+                document.getElementById('error').innerText = 'No SocketIO connection after timeout';
+            }
+        }, 10000);
+    </script>
+</body>
+</html>
